@@ -60,6 +60,9 @@ def demo(delay=2, interactive=True):
 
     script = script.replace('raw_input', 'input')
 
+    # one namespace for the whole script: since Python 3.13 (PEP 667),
+    # names bound by exec() in a function do not persist between calls
+    namespace = {}
     print('Scilab2Py demo')
     print('*' * 20)
     for line in script.strip().split('\n'):
@@ -71,7 +74,7 @@ def demo(delay=2, interactive=True):
         if not interactive:
             if any(k in line for k in ('plot', 'surf', 'close', 'input(')):
                 line = 'print()'
-        exec(line)
+        exec(line, namespace)
     time.sleep(delay)
     print('*' * 20)
     print('DEMO COMPLETE!')

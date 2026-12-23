@@ -78,10 +78,7 @@ class MiscTests(test.TestCase):
 
     def test_demo(self):
         from scilab2py import demo
-        try:
-            demo.demo(0.01, interactive=False)
-        except AttributeError:
-            demo(0.01, interactive=False)
+        demo(0.01, interactive=False)
 
     def test_remove_files(self):
         from scilab2py.utils import _remove_temp_files
