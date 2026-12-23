@@ -46,9 +46,7 @@ import os
 from shutil import rmtree
 import re
 
-import numpy as np
 import scilab2py
-from xml.dom import minidom
 
 from IPython.core.displaypub import publish_display_data
 from IPython.core.magic import (Magics, magics_class, line_magic,
@@ -57,7 +55,6 @@ from IPython.testing.skipdoctest import skip_doctest
 from IPython.core.magic_arguments import (
     argument, magic_arguments, parse_argstring
 )
-from IPython.utils.py3compat import unicode_to_str
 from IPython.utils.text import dedent
 
 
@@ -115,7 +112,7 @@ class ScilabMagics(Magics):
         '''
         inputs = line.split(' ')
         for input in inputs:
-            input = unicode_to_str(input)
+            input = input
             self._sci.push(input, self.shell.user_ns[input])
 
     @skip_doctest
@@ -141,7 +138,7 @@ class ScilabMagics(Magics):
         '''
         outputs = line.split(' ')
         for output in outputs:
-            output = unicode_to_str(output)
+            output = output
             self.shell.push({output: self._sci.pull(output)})
 
     @skip_doctest
@@ -248,7 +245,7 @@ class ScilabMagics(Magics):
 
         if args.input:
             for input in ','.join(args.input).split(','):
-                input = unicode_to_str(input)
+                input = input
                 try:
                     val = local_ns[input]
                 except KeyError:
@@ -283,8 +280,8 @@ class ScilabMagics(Magics):
             msg = str(exception)
             if 'Scilab Syntax Error' in msg:
                 raise ScilabMagicError(msg)
-            msg = re.sub('"""\s+', '"""\n', msg)
-            msg = re.sub('\s+"""', '\n"""', msg)
+            msg = re.sub(r'"""\s+', '"""\n', msg)
+            msg = re.sub(r'\s+"""', '\n"""', msg)
             raise ScilabMagicError(msg)
 
         key = 'ScilabMagic.Scilab'
@@ -309,13 +306,10 @@ class ScilabMagics(Magics):
 
         if args.output:
             for output in ','.join(args.output).split(','):
-                output = unicode_to_str(output)
                 self.shell.push({output: self._sci.pull(output)})
 
-        for source, data in display_data:
-            # source is deprecated in IPython 3.0.
-            # specify with kwarg for backward compatibility.
-            self._publish_display_data(source=source, data=data)
+        for _source, data in display_data:
+            self._publish_display_data(data=data)
 
         if return_output:
             return value

@@ -1,14 +1,12 @@
-from __future__ import absolute_import, print_function
 import os
 
 import numpy as np
 import numpy.testing as test
 
-from scilab2py import Scilab2Py, scilab
+from scilab2py import Scilab2Py
 
 
 THIS_DIR = os.path.abspath(os.path.dirname(__file__))
-scilab.exit()
 
 
 class NumpyTest(test.TestCase):
@@ -42,12 +40,12 @@ class NumpyTest(test.TestCase):
                 continue
             incoming = self.sci.roundtrip(outgoing)
             if outgoing.dtype.kind in 'bui':
-                outgoing = outgoing.astype(np.float)
+                outgoing = outgoing.astype(float)
             try:
                 assert np.allclose(incoming, outgoing)
             except (ValueError, TypeError, NotImplementedError,
                     AssertionError):
-                assert np.alltrue(np.array(incoming).astype(typecode) ==
+                assert np.all(np.array(incoming).astype(typecode) ==
                                   outgoing)
 
     def test_ndarrays(self):
@@ -91,7 +89,7 @@ class NumpyTest(test.TestCase):
                 if 'c' in incoming.dtype.str:
                     incoming = np.abs(incoming)
                     outgoing = np.abs(outgoing)
-                assert np.alltrue(np.array(incoming).astype(typecode) ==
+                assert np.all(np.array(incoming).astype(typecode) ==
                                   outgoing)
 
     def test_empty(self):
@@ -108,7 +106,7 @@ class NumpyTest(test.TestCase):
         '''Verify support for matrix type
         '''
         test = np.random.rand(1000)
-        test = np.mat(test)
+        test = np.asmatrix(test)
         incoming, type_ = self.sci.roundtrip(test)
         assert np.allclose(test, incoming)
         assert test.dtype == incoming.dtype
@@ -127,7 +125,7 @@ class NumpyTest(test.TestCase):
     def test_infinite(self):
         """Test support for inf and nan types.
         """
-        x = np.NaN
+        x = np.nan
         y = np.inf
         self.sci.push('x', x)
         self.sci.push('y', y)

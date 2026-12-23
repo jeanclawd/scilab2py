@@ -1,23 +1,18 @@
 
-from __future__ import absolute_import, print_function
 import os
 
 import numpy as np
 import numpy.testing as test
 
-from scilab2py import Scilab2Py, scilab
-from scilab2py.compat import unicode, long
+from scilab2py import Scilab2Py
 
 
-scilab.exit()
 
 TYPE_CONVERSIONS = [
     (int, 'constant', np.float64),
-    (long, 'constant', np.float64),
     (float, 'constant', np.float64),
     (complex, 'constant', np.complex128),
-    (str, 'string', np.unicode_),
-    (unicode, 'string', np.unicode_),
+    (str, 'string', np.str_),
     (bool, 'constant', np.float64),
     (None, 'constant', np.float64),
     (np.int8, 'constant', np.float64),
@@ -29,7 +24,7 @@ TYPE_CONVERSIONS = [
     (np.uint32, 'constant', np.float64),
     (np.float32, 'constant', np.float64),
     (np.float64, 'constant', np.float64),
-    (np.str, 'string', np.unicode_),
+    (str, 'string', np.str_),
     (np.double, 'constant', np.float64),
     (np.complex64, 'constant', np.complex128),
     (np.complex128, 'constant', np.complex128),
@@ -119,14 +114,14 @@ class ConversionsTest(test.TestCase):
         """
         test = np.random.randint(1000)
         self.helper(int(test))
-        self.helper(long(test))
+        self.helper(int(test))
         self.helper(float(test))
         self.helper(complex(1, 2))
 
     def test_string(self):
         """Test python str and unicode types
         """
-        tests = ['spam', unicode('eggs')]
+        tests = ['spam', 'eggs']
         for t in tests:
             self.helper(t)
 
@@ -137,7 +132,7 @@ class ConversionsTest(test.TestCase):
         self.helper(test)
         incoming = self.sci.roundtrip(test)
         for i in range(len(test)):
-            assert np.alltrue(incoming[i] == np.array(test[i]))
+            assert np.all(incoming[i] == np.array(test[i]))
 
     def test_bool(self):
         """Test boolean values
@@ -146,7 +141,7 @@ class ConversionsTest(test.TestCase):
         for t in tests:
             incoming = self.sci.roundtrip(t)
             self.assertEqual(incoming, t)
-            self.assertEqual(incoming.dtype, np.float)
+            self.assertEqual(incoming.dtype, float)
 
     def test_none(self):
         """Test sending None type
@@ -184,7 +179,7 @@ class BuiltinsTest(test.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.sci.close()
+        cls.sci.exit()
 
     def helper(self, outgoing, incoming=None, expected_type=None):
         """
@@ -250,14 +245,14 @@ class BuiltinsTest(test.TestCase):
         """
         test = np.random.randint(1000)
         self.helper(int(test))
-        self.helper(long(test))
+        self.helper(int(test))
         self.helper(float(test))
         self.helper(complex(1, 2))
 
     def test_string(self):
         """Test python str and unicode types
         """
-        tests = ['spam', unicode('eggs')]
+        tests = ['spam', 'eggs']
         for t in tests:
             self.helper(t)
 
@@ -268,7 +263,7 @@ class BuiltinsTest(test.TestCase):
         self.helper(test)
         incoming = self.sci.roundtrip(test)
         for i in range(len(test)):
-            assert np.alltrue(incoming[i] == np.array(test[i]))
+            assert np.all(incoming[i] == np.array(test[i]))
 
     def test_bool(self):
         """Test boolean values
@@ -277,7 +272,7 @@ class BuiltinsTest(test.TestCase):
         for t in tests:
             incoming = self.sci.roundtrip(t)
             self.assertEqual(incoming, t)
-            self.assertEqual(incoming.dtype, np.float)
+            self.assertEqual(incoming.dtype, float)
 
     def test_none(self):
         """Test sending None type

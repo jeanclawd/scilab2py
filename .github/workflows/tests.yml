@@ -1,0 +1,65 @@
+name: tests
+
+on:
+  push:
+    branches: [master, modern]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uvx ruff check scilab2py
+
+  test:
+    name: py${{ matrix.python }} / scilab ${{ matrix.scilab }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+        scilab: ["apt"]          # Ubuntu 24.04 scilab-cli (2024.0.0)
+        include:
+          - python: "3.12"
+            scilab: "2027.0.0"   # official tarball from scilab.org
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Scilab (apt)
+        if: matrix.scilab == 'apt'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends scilab-cli
+          echo "SCILAB_EXECUTABLE=$(command -v scilab-cli)" >> "$GITHUB_ENV"
+
+      - name: Install Scilab (tarball)
+        if: matrix.scilab != 'apt'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xz-utils libgomp1
+          url="https://www.scilab.org/download/${{ matrix.scilab }}/scilab-${{ matrix.scilab }}.bin.x86_64-linux-gnu.tar.xz"
+          curl -fsSL "$url" -o scilab.tar.xz
+          mkdir -p "$HOME/scilab" && tar -xJf scilab.tar.xz -C "$HOME/scilab" --strip-components=1
+          echo "SCILAB_EXECUTABLE=$HOME/scilab/bin/scilab-cli" >> "$GITHUB_ENV"
+
+      - name: Scilab version
+        run: |
+          "$SCILAB_EXECUTABLE" -nwni -e 'disp(getversion()); exit' || true
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install
+        run: uv sync --group test
+
+      - name: Test
+        run: uv run pytest --cov=scilab2py --cov-report=term-missing -v
