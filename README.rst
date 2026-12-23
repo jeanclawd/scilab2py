@@ -1,16 +1,14 @@
-[Deprecated] Scilab2Py: Python to Scilab Bridge
-===================================
-This package is officially deprecated, as I no longer have the bandwidth to maintain it.
+Scilab2Py: Python to Scilab Bridge
+==================================
 
-.. image:: https://badge.fury.io/py/scilab2py.png/
-    :target: http://badge.fury.io/py/scilab2py
+.. image:: https://github.com/jeanclawd/scilab2py/actions/workflows/tests.yml/badge.svg?branch=modern
+    :target: https://github.com/jeanclawd/scilab2py/actions/workflows/tests.yml
 
-.. image:: https://pypip.in/d/scilab2py/badge.png
-        :target: https://crate.io/packages/scilab2py/
+.. note::
 
-.. image:: https://coveralls.io/repos/blink1073/scilab2py/badge.png?branch=master
-        :target: https://coveralls.io/r/blink1073/scilab2py?branch=master
-
+   This is a revival fork of `blink1073/scilab2py <https://github.com/blink1073/scilab2py>`_,
+   which was archived in 2020. It targets Python 3.11+ and Scilab 2024+.
+   The roadmap is tracked in the `issues <https://github.com/jeanclawd/scilab2py/issues>`_.
 
 Scilab2Py is a means to seamlessly call Scilab functions and scripts from Python.
 It manages the Scilab session for you, sharing data behind the scenes using
@@ -20,10 +18,10 @@ MAT files.  Usage is as simple as:
 
     >>> sci = scilab2py.Scilab2Py()
     >>> x = sci.zeros(3,3)
-    >>> print x, x.dtype
-    [[ 0.  0.  0.]
-     [ 0.  0.  0.]
-     [ 0.  0.  0.]] float64
+    >>> print(x, x.dtype)
+    [[0. 0. 0.]
+     [0. 0. 0.]
+     [0. 0. 0.]] float64
     ...
 
 
@@ -48,16 +46,35 @@ Features
 
 Installation
 ------------
-You must have Scilab_ 5.x installed and in your PATH.
-This library does not support Scilab 6.0.
-You must have the Numpy and Scipy libraries installed.
+You need Scilab_ 2024 or newer. Either the full build (``scilab``) or the
+CLI-only build (``scilab-cli``, e.g. ``apt install scilab-cli`` on
+Debian/Ubuntu) works. Scilab2Py looks for it in this order:
 
-To install Scilab2Py, simply:
+1. the ``SCILAB_EXECUTABLE`` environment variable (full path),
+2. ``scilab`` then ``scilab-cli`` on the ``PATH``,
+3. ``$SCILAB_HOME/bin``.
+
+Install from this fork:
 
 .. code-block:: bash
 
-    $ pip install scilab2py
+    $ pip install git+https://github.com/jeanclawd/scilab2py@modern
 
+Development
+-----------
+
+.. code-block:: bash
+
+    $ uv sync --group dev
+    $ uv run pytest
+
+Changes from 0.6
+----------------
+- ``import scilab2py`` no longer starts Scilab. The shared ``scilab2py.scilab``
+  session is created on first access.
+- Python 2 and Scilab 5.x support has been dropped.
+- Commands go to Scilab through a pty and a temporary script file, which fixes
+  hangs with Scilab 2024's buffered pipes.
 
 Documentation
 -------------

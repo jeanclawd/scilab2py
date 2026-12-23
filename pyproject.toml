@@ -1,0 +1,62 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "scilab2py"
+dynamic = ["version"]
+description = "Python to Scilab bridge: call Scilab functions and scripts from Python"
+readme = "README.rst"
+license = "MIT"
+license-files = ["LICENSE.txt", "licenses/*"]
+authors = [{ name = "Steven Silvester", email = "steven.silvester@ieee.org" }]
+requires-python = ">=3.11"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Software Development",
+]
+dependencies = ["numpy>=1.26", "scipy>=1.11"]
+
+[project.optional-dependencies]
+ipython = ["ipython>=8"]
+
+[dependency-groups]
+test = ["pytest>=8", "pytest-cov>=5", "ipython>=8"]
+lint = ["ruff>=0.6"]
+dev = [{ include-group = "test" }, { include-group = "lint" }]
+
+[project.urls]
+Source = "https://github.com/jeanclawd/scilab2py"
+Upstream = "https://github.com/blink1073/scilab2py"
+
+[tool.hatch.version]
+path = "scilab2py/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["scilab2py", "example", "docs", "README.rst", "HISTORY.rst", "LICENSE.txt", "licenses"]
+
+[tool.pytest.ini_options]
+testpaths = ["scilab2py"]
+addopts = "-ra --doctest-modules --ignore=scilab2py/demo.py --ignore=scilab2py/speed_check.py --ignore=scilab2py/thread_check.py"
+doctest_optionflags = ["NORMALIZE_WHITESPACE", "ELLIPSIS", "NUMBER"]
+timeout = 300
+
+[tool.coverage.run]
+source = ["scilab2py"]
+omit = ["scilab2py/tests/*", "scilab2py/ipython/tests/*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["docs", "example"]
+
+[tool.ruff.lint]
+select = ["E9", "F", "W6"]
