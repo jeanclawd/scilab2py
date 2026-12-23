@@ -5,9 +5,7 @@
 .. moduleauthor:: Steven Silvester <steven.silvester@ieee.org>
 
 """
-from __future__ import print_function
 import time
-from .compat import PY2
 
 
 def demo(delay=2, interactive=True):
@@ -60,8 +58,7 @@ def demo(delay=2, interactive=True):
                             sci.help('zeros')
                        """
 
-    if not PY2:
-        script = script.replace('raw_input', 'input')
+    script = script.replace('raw_input', 'input')
 
     print('Scilab2Py demo')
     print('*' * 20)
@@ -72,7 +69,7 @@ def demo(delay=2, interactive=True):
             print(">>> {0}".format(line))
             time.sleep(delay)
         if not interactive:
-            if 'plot' in line or 'surf' in line or 'input(' in line:
+            if any(k in line for k in ('plot', 'surf', 'close', 'input(')):
                 line = 'print()'
         exec(line)
     time.sleep(delay)

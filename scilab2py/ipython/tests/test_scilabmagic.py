@@ -2,15 +2,10 @@
 import codecs
 import unittest
 import sys
-import threading
-import time
-
-try:
-    import thread
-except ImportError:
-    import _thread as thread
 
 from IPython.testing.globalipapp import get_ipython
+
+from scilab2py.tests import HAS_GRAPHICS
 
 try:
     import numpy.testing as npt
@@ -33,7 +28,7 @@ class ScilabMagicTest(unittest.TestCase):
         cls.ip = get_ipython()
         # This is just to get a minimally modified version of the changes
         # working
-        cls.ip.magic('load_ext scilab2py.ipython')
+        cls.ip.run_line_magic('load_ext', 'scilab2py.ipython')
         cls.ip.ex('import numpy as np')
         cls.svgs_generated = 0
 
@@ -58,6 +53,7 @@ class ScilabMagicTest(unittest.TestCase):
                           'z = x + y;')
         npt.assert_array_equal(ip.user_ns['z'], [[4, 5]])
 
+    @unittest.skipUnless(HAS_GRAPHICS, 'needs Scilab graphics (not scilab-cli)')
     def test_scilab_plot(self):
         magic = self.ip.find_cell_magic('scilab').__self__
         magic._publish_display_data = self.verify_publish_data
@@ -65,9 +61,8 @@ class ScilabMagicTest(unittest.TestCase):
             'plot([1, 2, 3]); figure; plot([4, 5, 6]);')
         npt.assert_equal(self.svgs_generated, 2)
 
-    def verify_publish_data(self, source, data):
+    def verify_publish_data(self, data, source=None):
         if 'image/svg+xml' in data:
-            svg = data['image/svg+xml']
             self.svgs_generated += 1
 
     def test_scilabmagic_localscope(self):
@@ -91,17 +86,10 @@ class ScilabMagicTest(unittest.TestCase):
             "-i var_not_defined 1+1")
 
     def test_scilab_syntax_error(self):
-        def action():
-            time.sleep(1.0)
-            thread.interrupt_main()
-
-        interrupter = threading.Thread(target=action)
-        interrupter.start()
-
-        try:
-            self.ip.run_cell_magic('scilab', '', "a='1")
-        except scilabmagic.ScilabMagicError as e:
-            assert 'Session Interrupted, Restarting' in str(e)
+        # A syntax error used to hang the session until interrupted; it now
+        # comes back as an error and the session stays usable.
+        npt.assert_raises(scilabmagic.ScilabMagicError, self.ip.run_cell_magic,
+                          'scilab', '', "a='1")
 
         result = self.ip.run_line_magic('scilab', '[1, 2, 3] + 1;')
         npt.assert_array_equal(result, [[2, 3, 4]])

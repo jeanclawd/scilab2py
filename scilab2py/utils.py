@@ -10,7 +10,6 @@ import inspect
 import dis
 import tempfile
 import sys
-from .compat import PY2
 
 
 def _remove_temp_files(dirname):
@@ -20,18 +19,29 @@ def _remove_temp_files(dirname):
     import os
     import glob
 
-    for fname in glob.glob(os.path.join(dirname, 'tmp*.mat')):
+    for fname in (glob.glob(os.path.join(dirname, 'tmp*.mat')) +
+                  glob.glob(os.path.join(dirname, 'tmp*_cmd.sce'))):
         try:
             os.remove(fname)
         except OSError:  # pragma: no cover
             pass
 
 
+def _next_instructions(frame):
+    """Yield the instructions that follow the one `frame` is executing."""
+    lasti = frame.f_lasti
+    for ins in dis.get_instructions(frame.f_code):
+        if ins.offset > lasti:
+            yield ins
+
+
 def get_nout():
     """
     Return the number of return values the caller is expecting.
 
-    Adapted from the ompc project.
+    Looks at the instruction that follows the call in the caller's frame:
+    ``a, b = sci.foo()`` -> 2, a bare ``sci.foo()`` statement -> 0,
+    anything else -> 1.
 
     Returns
     =======
@@ -39,24 +49,17 @@ def get_nout():
         Number of arguments expected by caller.
 
     """
-    frame = inspect.currentframe()
-    # step into the function that called us
-    # nout is two frames back
-    frame = frame.f_back.f_back
-    bytecode = frame.f_code.co_code
-    if sys.version_info >= (3, 6):
-        instruction = bytecode[frame.f_lasti + 2]
-    else:
-        instruction = bytecode[frame.f_lasti + 3]
-    instruction = ord(instruction) if PY2 else instruction
-    if instruction == dis.opmap['UNPACK_SEQUENCE']:
-        if sys.version_info >= (3, 6):
-            howmany = bytecode[frame.f_lasti + 3]
-        else:
-            howmany = bytecode[frame.f_lasti + 4]
-        howmany = ord(howmany) if PY2 else howmany
-        return howmany
-    elif instruction in [dis.opmap['POP_TOP'], dis.opmap['PRINT_EXPR']]:
+    # step out of get_nout and out of the function that called us
+    frame = inspect.currentframe().f_back.f_back
+    try:
+        ins = next(_next_instructions(frame))
+    except StopIteration:  # pragma: no cover
+        return 1
+    finally:
+        del frame
+    if ins.opname == 'UNPACK_SEQUENCE':
+        return ins.argval
+    if ins.opname in ('POP_TOP', 'PRINT_EXPR'):
         return 0
     return 1
 
@@ -130,13 +133,17 @@ class Struct(dict):
         return dict.__getitem__(self, attr)
 
     def _is_allowed(self, frame):
-        """Check for allowed op code in the calling frame"""
-        allowed = [dis.opmap['STORE_ATTR'], dis.opmap['LOAD_CONST'],
-                   dis.opmap.get('STOP_CODE', 0)]
-        bytecode = frame.f_code.co_code
-        instruction = bytecode[frame.f_lasti + 3]
-        instruction = ord(instruction) if PY2 else instruction
-        return instruction in allowed
+        """True if the calling frame is assigning into a nested member.
+
+        ``s.a.b = 1``, ``s.a.b.c = 1`` and ``s.a['b'] = 1`` are allowed;
+        plain reads such as ``s.a`` are not.
+        """
+        for ins in _next_instructions(frame):
+            if ins.opname in ('LOAD_ATTR', 'LOAD_CONST', 'LOAD_SMALL_INT',
+                              'LOAD_METHOD', 'CACHE'):
+                continue
+            return ins.opname in ('STORE_ATTR', 'STORE_SUBSCR')
+        return False
 
     __setattr__ = dict.__setitem__
     __delattr__ = dict.__delitem__
@@ -181,7 +188,6 @@ def _setup_log():
 
     """
     import logging
-    import sys
 
     try:
         handler = logging.StreamHandler(stream=sys.stdout)

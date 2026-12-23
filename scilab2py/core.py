@@ -6,24 +6,25 @@
 .. moduleauthor:: Steven Silvester <steven.silvester@ieee.org>
 
 """
-from __future__ import print_function
 import os
 import re
 import atexit
 import glob
-import logging
 import signal
 import subprocess
 import sys
 import threading
 import time
+
+import numpy as np
+import queue
+import shutil
 from tempfile import gettempdir
 
-from scilab2py.matwrite import MatWrite
+from scilab2py.matwrite import MatWrite, sci_str
 from scilab2py.matread import MatRead
 from scilab2py.utils import (
     get_nout, Scilab2PyError, get_log, Struct, _remove_temp_files)
-from scilab2py.compat import PY2, queue, unicode
 
 
 class Scilab2Py(object):
@@ -124,17 +125,17 @@ class Scilab2Py(object):
         >>> y = [1, 2]
         >>> sci.push('y', y)
         >>> sci.pull('y')
-        array([[ 1.,  2.]])
+        array([[1., 2.]])
         >>> sci.push(['x', 'y'], ['spam', [1., 2., 3., 4.]])
         >>> sci.pull(['x', 'y'])  # doctest: +SKIP
-        [u'spam', array([[ 1.,  2.,  3.,  4.]])]
+        ['spam', array([[1., 2., 3., 4.]])]
 
         Note
         ----
         Integer type arguments will be converted to floating point
         unless `convert_to_float=False`.
         """
-        if isinstance(name, (str, unicode)):
+        if isinstance(name, (str)):
             vars_ = [var]
             names = [name]
         else:
@@ -173,13 +174,13 @@ class Scilab2Py(object):
           >>> y = [1, 2]
           >>> sci.push('y', y)
           >>> sci.pull('y')
-          array([[ 1.,  2.]])
+          array([[1., 2.]])
           >>> sci.push(['x', 'y'], ['spam', [1, 2, 3, 4]])
           >>> sci.pull(['x', 'y'])  # doctest: +SKIP
-          [u'spam', array([[ 1.,  2.,  3.,  4.]])]
+          ['spam', array([[1., 2., 3., 4.]])]
 
         """
-        if isinstance(var, (str, unicode)):
+        if isinstance(var, (str)):
             var = [var]
         argout_list, save_line = self._reader.setup(len(var), var)
         data = self.eval(save_line, verbose=verbose, timeout=timeout)
@@ -233,7 +234,7 @@ class Scilab2Py(object):
         if not self._session:
             raise Scilab2PyError('No Scilab Session')
 
-        if isinstance(cmds, (str, unicode)):
+        if isinstance(cmds, (str)):
             cmds = [cmds]
 
         if verbose and log:
@@ -248,11 +249,14 @@ class Scilab2Py(object):
         pre_call = ''
         post_call = ''
 
+        # gdf() only exists when Scilab has graphics (not with -nwni)
         pre_call += '''
-        h = gdf();
+        if isdef("gdf") then
+         h = gdf();
          h.figure_position = [0, 0];
          h.figure_size = [%(plot_width)s,%(plot_height)s];
          h.axes_size = [%(plot_width)s * 0.98, %(plot_height)s * 0.8];
+        end
         ''' % locals()
 
         if not plot_dir is None:
@@ -263,7 +267,9 @@ class Scilab2Py(object):
             plot_offset = len(existing)
 
             pre_call += '''
-                close all;
+                if getscilabmode() <> "NWNI" then
+                    close all;
+                end
                 function handle_all_fig()
                    ids_array=winsid();
                    for i=1:length(ids_array)
@@ -283,7 +289,8 @@ class Scilab2Py(object):
                 endfunction
                 ''' % locals()
 
-            post_call += 'handle_all_fig();'
+            post_call += ('if getscilabmode() <> "NWNI" then '
+                          'handle_all_fig(); end')
 
         try:
             resp = self._session.evaluate(cmds, verbose, log, self.logger,
@@ -414,7 +421,7 @@ class Scilab2Py(object):
             if key in ['verbose', 'timeout'] or key.startswith('plot_'):
                 eval_kwargs[key] = value
                 continue
-            if isinstance(value, (str, unicode, int, float)):
+            if isinstance(value, (str, int, float)):
                 prop_vals.append('"%s", %s' % (key, repr(value)))
             else:
                 msg = 'Keyword arguments must be a string or number: '
@@ -477,33 +484,37 @@ class Scilab2Py(object):
         try:
             typeof = self.eval('typeof(%s)' % name, verbose=False)
 
-        except Scilab2PyError as e:
+        except Scilab2PyError:
             raise Scilab2PyError('Could not find function named `%s`' % name)
 
         if typeof == 'fptr':
             doc = "`%s` is a built-in Scilab function." % name
 
         elif typeof == 'function':
-
-            lines = self.eval('fun2string(%s)' % name, verbose=False)
-
-            if lines and '!' in lines:
-                lines = lines[lines.index('!'):]
-                lines = lines.replace('!', ' ').splitlines()
-
-                docs = [lines[0].replace('ans(', '%s(' % name), ' ']
-
+            # fun2string was removed in Scilab 6; rebuild the source instead
+            try:
+                lines = self.eval('tree2code(macr2tree(%s))' % name,
+                                  verbose=False)
+            except Scilab2PyError as e:
+                self.logger.debug(e)
+                lines = None
+            if isinstance(lines, str):
+                lines = lines.splitlines()
+            elif lines is not None:
+                lines = [str(line) for line in np.ravel(lines)]
+            if lines:
+                header = lines[0].strip()
+                if header.startswith('function'):
+                    header = header[len('function'):].strip()
+                docs = [header, ' ']
                 in_doc = False
                 for line in lines[1:]:
                     line = line.strip()
-
                     if line.startswith('//'):
                         docs.append(line[2:])
                         in_doc = True
-
-                    elif in_doc and line:
+                    elif in_doc or line:
                         break
-
                 doc = '\n'.join(docs)
 
         default = self._call.__doc__
@@ -534,6 +545,30 @@ class Scilab2Py(object):
         return scilab_command
 
 
+def find_executable():
+    """Locate a Scilab executable.
+
+    Order: the ``SCILAB_EXECUTABLE`` environment variable, then
+    ``scilab`` / ``Scilex`` / ``scilab-cli`` on the PATH, then the bin
+    directory of ``SCILAB_HOME``.
+    """
+    env = os.environ.get('SCILAB_EXECUTABLE')
+    if env:
+        return env
+    names = ['Scilex', 'scilab'] if os.name == 'nt' else ['scilab', 'scilab-cli']
+    for name in names:
+        path = shutil.which(name)
+        if path:
+            return path
+    home = os.environ.get('SCILAB_HOME')
+    if home:
+        for name in names:
+            path = shutil.which(name, path=os.path.join(home, 'bin'))
+            if path:
+                return path
+    return None
+
+
 class _Reader(object):
 
     """Read characters from an Scilab session in a thread.
@@ -542,30 +577,41 @@ class _Reader(object):
     def __init__(self, fid, queue):
         self.fid = fid
         self.queue = queue
-        self.thread = threading.Thread(target=self.read_incoming)
-        self.thread.setDaemon(True)
+        self.thread = threading.Thread(target=self.read_incoming, daemon=True)
         self.thread.start()
 
     def read_incoming(self):
-        """"Read text a chunk at a time, parsing into lines
-        and putting them in the queue.
-        If there is a line with only a ">" char, put that on the queue
+        """Read text a chunk at a time, parse it into lines and put them
+        in the queue. Puts None when Scilab goes away.
+
+        This thread owns the read fd and closes it itself: if another
+        thread closed it, the number could be reused by the next session's
+        pty and this thread would go on stealing that session's output.
         """
         buf = ''
-        while 1:
+        try:
+            while 1:
+                try:
+                    data = os.read(self.fid, 1024)
+                except OSError:  # EIO: the pty's other end is gone
+                    data = b''
+                if not data:
+                    break
+                buf += data.decode('utf8', 'replace')
+                lines = buf.splitlines()
+                for line in lines[:-1]:
+                    self.queue.put(line)
+                if buf.endswith('\n'):
+                    self.queue.put(lines[-1])
+                    buf = ''
+                else:
+                    buf = lines[-1]
+        finally:
             try:
-                buf += os.read(self.fid, 1024).decode('utf8', 'replace')
-            except:
-                self.queue.put(None)
-                return
-            lines = buf.splitlines()
-            for line in lines[:-1]:
-                self.queue.put(line)
-            if buf.endswith('\n'):
-                self.queue.put(lines[-1])
-                buf = ''
-            else:
-                buf = lines[-1]
+                os.close(self.fid)
+            except OSError:  # pragma: no cover
+                pass
+            self.queue.put(None)
 
 
 class _Session(object):
@@ -576,8 +622,11 @@ class _Session(object):
     def __init__(self, executable, outfile, logger):
         self.timeout = int(1e6)
         self.read_queue = queue.Queue()
+        self.executable = executable
         self.proc = self.start(executable)
         self._first = True
+        self._seq = 0
+        self._ran = 0  # commands Scilab has started running
         self.stdout = sys.stdout
         self.outfile = outfile
         self.set_timeout()
@@ -605,37 +654,99 @@ class _Session(object):
 
         Notes
         =====
-        Options sent to Scilab: -q is quiet startup, --braindead is
-        Matlab compatibilty mode.
+        Scilab is started without a GUI: ``-nw`` for the full build,
+        ``-nwni`` for the CLI-only build.
 
         """
-        errmsg = ('\n\nScilab not found.  Please see documentation at:\n'
-                  'http://blink1073.github.io/scilab2py/source/installation.html')
+        errmsg = ('\n\nScilab not found. Put scilab (or scilab-cli) on the '
+                  'PATH, or set SCILAB_EXECUTABLE to its full path.')
         ON_POSIX = 'posix' in sys.builtin_module_names
-        self.rfid, wpipe = os.pipe()
         rpipe, self.wfid = os.pipe()
+        if ON_POSIX:
+            # Scilab block-buffers its output when stdout is a pipe, so
+            # nothing comes back until stdin closes. Give it a pty for
+            # output, with echo off so our commands are not read back.
+            # (A pty for stdin too makes Scilab start its line editor,
+            # which echoes every keystroke with escape codes.)
+            import pty
+            import termios
+            self.rfid, wpipe = pty.openpty()
+            attr = termios.tcgetattr(wpipe)
+            attr[3] &= ~termios.ECHO
+            termios.tcsetattr(wpipe, termios.TCSANOW, attr)
+        else:
+            self.rfid, wpipe = os.pipe()
         kwargs = dict(close_fds=ON_POSIX, bufsize=0, stdin=rpipe,
                       stderr=wpipe, stdout=wpipe)
+        if ON_POSIX:
+            # Launchers such as Debian's /usr/bin/scilab-cli are shell
+            # scripts that run the real binary as a child. A process group
+            # lets us signal and clean up the whole tree.
+            kwargs['start_new_session'] = True
 
         if os.name == 'nt':
             CREATE_NO_WINDOW = 0x08000000  # Windows-specific
             flags = subprocess.CREATE_NEW_PROCESS_GROUP + CREATE_NO_WINDOW
             kwargs['creationflags'] = flags
 
-            if not executable:
-                executable = 'Scilex'
-
-        elif not executable:
-            executable = 'scilab'
+        executable = executable or find_executable()
+        if executable is None:
+            raise Scilab2PyError(errmsg)
+        # The GUI build ("scilab") takes -nw; the CLI-only build
+        # ("scilab-cli", e.g. Debian/Ubuntu's scilab-cli) takes -nwni.
+        flag = '-nwni' if 'cli' in os.path.basename(executable) else '-nw'
 
         try:
-            proc = subprocess.Popen([executable, '-nw'],
-                                    **kwargs)
+            proc = subprocess.Popen([executable, flag], **kwargs)
         except OSError:  # pragma: no cover
             raise Scilab2PyError(errmsg)
         else:
+            # the child owns these ends now; keeping them open here would
+            # hide EOF when Scilab exits
+            os.close(rpipe)
+            os.close(wpipe)
             self.reader = _Reader(self.rfid, self.read_queue)
             return proc
+
+    def _handshake(self, attempts=5, wait=5):
+        """Wait until Scilab is reading commands.
+
+        Scilab drops input written while it is still starting up, so we
+        wait for its banner, then send an idempotent ping until it answers.
+        """
+        ack = chr(6)
+        try:
+            self.readline(timeout=60)  # banner
+        except Scilab2PyError:
+            pass
+        for _ in range(attempts):
+            self.write('try; getd("."); catch; lasterror(); end; disp(ascii(6));\n')
+            t0 = time.time()
+            while time.time() - t0 < wait:
+                try:
+                    line = self.read_queue.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if line is None:
+                    raise Scilab2PyError('Scilab exited during startup')
+                if ack in line:
+                    # drain duplicate acks from earlier pings
+                    time.sleep(0.2)
+                    while True:
+                        try:
+                            self.read_queue.get_nowait()
+                        except queue.Empty:
+                            break
+                    self._first = False
+                    return
+        raise Scilab2PyError('Scilab did not respond after startup')
+
+    def _respawn(self):
+        """Replace a stalled Scilab process with a fresh one."""
+        self.close()
+        self.read_queue = queue.Queue()
+        self.proc = self.start(self.executable)
+        self._handshake()
 
     def set_timeout(self, timeout=None):
         if timeout is None:
@@ -656,12 +767,7 @@ class _Session(object):
             raise Scilab2PyError('Session Closed, try a restart()')
 
         if self._first:
-            self.write("""
-                try
-                  getd(".");
-                catch
-                end
-                """)
+            self._handshake()
 
         if os.path.exists(self.outfile):
             try:
@@ -670,6 +776,7 @@ class _Session(object):
                 self.logger.debug(e)
 
         outfile = self.outfile
+        outfile_lit = sci_str(outfile)
 
         # use ascii code 2 for start of text, 3 for end of text, and
         # 24 to signal an error
@@ -679,9 +786,22 @@ class _Session(object):
         # try and remove them
         expr = re.sub(r'(?:\A|\n)\s*#', '//', expr)
 
-        # use ascii code 2 for start of text, 3 for end of text, and
-        # 24 to signal an error
+        # Markers: ascii 2 = start, 3 = end, 24 = error. Each carries the
+        # command's sequence number so stale or duplicated output from an
+        # earlier command can never be mistaken for this one's.
+        self._seq += 1
+        seq = self._seq
+        tag = '|%d|' % seq
+        start, end, err = chr(2) + tag, chr(3) + tag, chr(24) + tag
+        mark = 'disp(ascii(%%d) + "%s");' % tag
+        m_start, m_end, m_err = mark % 2, mark % 3, mark % 24
+
         output = """
+        if exists("s2p__seq") == 0 then
+            s2p__seq = 0;
+        end
+        if s2p__seq < %(seq)d then
+        s2p__seq = %(seq)d;
         %(pre_call)s
 
         clear("ans");
@@ -689,14 +809,14 @@ class _Session(object):
         clear("_ans");
 
         try
-            disp(char(2));
+            %(m_start)s
             %(expr)s
             if exists("ans") == 1 then
                _ans = ans;
             end
         catch
             disp(lasterror());
-            disp(char(24));
+            %(m_err)s
         end
 
 
@@ -707,7 +827,7 @@ class _Session(object):
             if or(type(_ans) == [1,2,3,5,6,7,8,10]) then
                     if exists("a__") == 0 then
                         try
-                            savematfile -v6 %(outfile)s _ans;
+                            savematfile(%(outfile_lit)s, "-v6", "_ans");
                         catch
                             disp(_ans)
                         end
@@ -719,7 +839,8 @@ class _Session(object):
 
         %(post_call)s
 
-        disp(char(3))
+        %(m_end)s
+        end
         """ % locals()
 
         if len(cmds) == 5:
@@ -729,12 +850,46 @@ class _Session(object):
 
         self.logger.debug(output)
 
-        self.write(output + '\n')
+        # Scilab's piped-stdin reader loses multi-line blocks, so run the
+        # wrapper from a script file and send a single line.
+        script = os.path.splitext(self.outfile)[0] + '_cmd.sce'
+        with open(script, 'w', encoding='utf-8') as fid:
+            fid.write(output + '\n')
+        # If anything fails outside the wrapper's own try block (e.g. a
+        # syntax error, which stops exec from parsing the file), still emit
+        # the markers so we never wait forever. The s2p__seq guard makes the
+        # line idempotent, so it is safe to send it again.
+        line = ('try; exec(%s, -1); catch; '
+                'if exists("s2p__seq") == 0 then s2p__seq = 0; end; '
+                'if s2p__seq < %d then s2p__seq = %d; %s disp(lasterror()); '
+                '%s %s end; end\n'
+                % (sci_str(script), seq, seq, m_start, m_err, m_end))
+        self.write(line)
 
-        if self._first:
-            self.expect(chr(2))
-        else:
-            self.expect(chr(2), timeout=1)
+        # The start marker is the first thing the wrapper prints, so it
+        # comes back within milliseconds. Occasionally (seen under load,
+        # mostly right after startup) Scilab 2024 reads a command and never
+        # runs it, and nothing wakes it up again. For a session that has
+        # not run anything yet we can start a new Scilab and retry with no
+        # loss of state; otherwise report it instead of hanging forever.
+        stall = float(os.environ.get('SCILAB2PY_STALL_TIMEOUT', 10))
+        respawns = 0
+        while True:
+            try:
+                self.expect(re.escape(start), timeout=stall, interrupt=False)
+                break
+            except Scilab2PyError:
+                if self._ran == 0 and respawns < 2 and self.proc:
+                    respawns += 1
+                    self.logger.debug('Scilab stalled before running '
+                                      'anything; starting a new one')
+                    self._respawn()
+                    self.write(line)
+                    continue
+                raise Scilab2PyError(
+                    'Scilab stopped responding (no reply within %ss). '
+                    'Call restart() to start a new session.' % stall)
+        self._ran += 1
         self._first = False
 
         debug_prompt = ("Type 'resume' or 'abort' to return to "
@@ -744,14 +899,17 @@ class _Session(object):
         while 1:
             line = self.readline()
 
-            if chr(3) in line:
+            if end in line:
                 break
 
-            elif chr(24) in line:
+            elif err in line:
                 msg = ('Scilab2Py tried to run:\n"""\n{0}\n"""\n'
                        'Scilab returned:\n{1}'
                        .format(main_line, '\n'.join(resp)))
                 raise Scilab2PyError(msg)
+
+            elif chr(2) in line or chr(3) in line or chr(24) in line:
+                continue  # a marker from another (stale) command
 
             elif line.strip() == debug_prompt:
                 self.interact('-1->')
@@ -768,41 +926,49 @@ class _Session(object):
         return '\n'.join(resp).rstrip()
 
     def interrupt(self):
-        if not os.name == 'nt':
-            self.proc.send_signal(signal.SIGINT)
+        if os.name != 'nt' and self.proc is not None:
+            try:
+                os.killpg(self.proc.pid, signal.SIGINT)
+            except ProcessLookupError:  # pragma: no cover
+                pass
 
-    def expect(self, strings, timeout=None):
+    def expect(self, strings, timeout=None, interrupt=True):
         """Look for a string or strings in the incoming data"""
         if not isinstance(strings, list):
             strings = [strings]
         lines = []
         while 1:
-            line = self.readline(timeout)
+            line = self.readline(timeout, interrupt=interrupt)
             lines.append(line)
             if line:
                 for string in strings:
                     if re.search(string, line):
                         return '\n'.join(lines)
 
-    def readline(self, timeout=None):
-        t0 = time.time()
+    def readline(self, timeout=None, interrupt=True):
+        """Return the next non-blank line from Scilab.
+
+        Raises Scilab2PyError on timeout (after interrupting Scilab unless
+        `interrupt` is False) or if Scilab has exited.
+        """
         if timeout is None:
             timeout = self.timeout
+        deadline = time.time() + timeout
         while 1:
-            try:
-                val = self.read_queue.get_nowait()
-            except queue.Empty:
-                pass
-            else:
-                if val is None:
-                    self.close()
-                    return
-                elif val.strip():
-                    return val
-            time.sleep(1e-6)
-            if (time.time() - t0) > timeout:
-                self.interrupt()
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                if interrupt:
+                    self.interrupt()
                 raise Scilab2PyError('Timed out')
+            try:
+                val = self.read_queue.get(timeout=min(remaining, 0.5))
+            except queue.Empty:
+                continue
+            if val is None:
+                self.close()
+                raise Scilab2PyError('Scilab session closed')
+            if val.strip():
+                return val
 
     def write(self, message):
         """Write a message to the process using utf-8 encoding"""
@@ -813,15 +979,14 @@ class _Session(object):
         msg = 'Entering Scilab Debug Prompt...\n%s' % prompt
         self.stdout.write(msg)
         while 1:
-            inp_func = input if not PY2 else raw_input
             try:
-                inp = inp_func()
+                inp = input()
             except EOFError:
                 return
             if inp in ['exit', 'quit', 'resume', 'abort',
                        'exit()', 'quit()']:
                 inp = 'resume'
-            msg = 'disp(char(2));' + inp + '\ndisp(char(3))\n'
+            msg = 'disp(ascii(2));' + inp + '\ndisp(ascii(3))\n'
             self.write(msg)
             if inp == 'resume':
                 self.write('resume\n')
@@ -836,19 +1001,42 @@ class _Session(object):
     def close(self):
         """Cleanly close a Scilab session
         """
-        try:
-            self.write('\nexit\n')
-        except Exception as e:  # pragma: no cover
-            self.logger.debug(e)
-
         if self.proc is None:
             return
 
         try:
-            self.proc.terminate()
+            self.write('\nexit\n')
+        except OSError:  # pragma: no cover
+            pass
+
+        try:
+            self.proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
         except Exception as e:  # pragma: no cover
             self.logger.debug(e)
+        # The launcher may have exited while the real binary lives on in
+        # its process group: make sure the whole group is gone.
+        if os.name != 'nt':
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.killpg(self.proc.pid, sig)
+                except (ProcessLookupError, PermissionError):
+                    break
+                time.sleep(0.1)
+        else:  # pragma: no cover
+            self.proc.terminate()
+        try:
+            self.proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:  # pragma: no cover
+            self.proc.kill()
 
+        # Only the write end is ours to close; the reader thread closes the
+        # read end once Scilab is gone (see _Reader.read_incoming).
+        try:
+            os.close(self.wfid)
+        except (OSError, AttributeError):  # pragma: no cover
+            pass
         self.proc = None
 
     def __del__(self):

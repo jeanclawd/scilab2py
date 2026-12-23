@@ -6,13 +6,11 @@
 .. moduleauthor:: Steven Silvester <steven.silvester@ieee.org>
 
 """
-import sys
 import os
 from scipy.io import savemat
 import numpy as np
 from scipy.sparse import csr_matrix, csc_matrix
 from .utils import Scilab2PyError, create_file
-from .compat import unicode
 
 
 class MatWrite(object):
@@ -73,8 +71,8 @@ class MatWrite(object):
                     oned_as=self.oned_as, long_field_names=True)
         except KeyError:  # pragma: no cover
             raise Exception('could not save mat file')
-        load_line = 'loadmatfile {0} "{1}"'.format(self.in_file,
-                                          '" "'.join(argin_list))
+        load_line = 'loadmatfile({0});'.format(
+            ', '.join(sci_str(s) for s in [self.in_file] + argin_list))
         return argin_list, load_line
 
     def remove_file(self):
@@ -134,23 +132,23 @@ def putval(data, convert_to_float=True):
 
     """
     if data is None:
-        data = np.NaN
+        data = np.nan
     if isinstance(data, set):
         data = list(data)
     if isinstance(data, list):
         # hack to get a viable cell object
         if str_in_list(data):
             try:
-                data = np.array(data, dtype=np.object)
+                data = np.array(data, dtype=object)
             except ValueError as err:  # pragma: no cover
                 raise Scilab2PyError(err)
         else:
             out = []
             for el in data:
                 if isinstance(el, np.ndarray):
-                    cell = np.zeros((1,), dtype=np.object)
+                    cell = np.zeros((1,), dtype=object)
                     if el.dtype.kind in 'iub':
-                        el = el.astype(np.float)
+                        el = el.astype(float)
                     cell[0] = el
                     out.append(cell)
                 elif isinstance(el, (csr_matrix, csc_matrix)):
@@ -161,13 +159,13 @@ def putval(data, convert_to_float=True):
             if out.dtype.kind in 'ui':
                 out = out.astype(float)
             return out
-    if isinstance(data, (str, unicode)):
+    if isinstance(data, (str)):
         return data
     if isinstance(data, (csr_matrix, csc_matrix)):
         raise TypeError('Sparse matrices are not supported')
     try:
         data = np.array(data)
-    except ValueError as err:  # pragma: no cover
+    except ValueError:  # pragma: no cover
         data = np.array(data, dtype=object)
     dstr = data.dtype.str
     if 'c' in dstr and dstr[-2:] == '24':
@@ -177,8 +175,8 @@ def putval(data, convert_to_float=True):
     elif 'V' in dstr:
         raise Scilab2PyError('Datatype not supported: {0}'.format(data.dtype))
     elif '|S' in dstr or '<U' in dstr:
-        data = data.astype(np.object)
-    elif '<c' in dstr and np.alltrue(data.imag == 0):
+        data = data.astype(object)
+    elif '<c' in dstr and np.all(data.imag == 0):
         data.imag = 1e-9
     if data.dtype.name in ['float128', 'complex256']:
         raise Scilab2PyError('Datatype not supported: {0}'.format(data.dtype))
@@ -189,11 +187,16 @@ def putval(data, convert_to_float=True):
     return data
 
 
+def sci_str(value):
+    """Quote a Python string as a Scilab string literal."""
+    return '"%s"' % value.replace('"', '""').replace("'", "''")
+
+
 def str_in_list(list_):
     '''See if there are any strings in the given list
     '''
     for item in list_:
-        if isinstance(item, (str, unicode)):
+        if isinstance(item, (str)):
             return True
         elif isinstance(item, list):
             if str_in_list(item):

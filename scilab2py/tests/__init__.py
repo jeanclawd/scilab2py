@@ -27,3 +27,16 @@ if not os.name == 'nt':
             sys.stdout.buffer = Dummy()
         except AttributeError:
             pass
+
+
+def _graphics_available():
+    """True if the Scilab we will drive has a graphics stack.
+
+    The CLI-only build (``scilab-cli``, ``-nwni``) has no plot/figure/set.
+    """
+    from scilab2py.core import find_executable
+    exe = find_executable() or ''
+    return 'cli' not in os.path.basename(exe)
+
+
+HAS_GRAPHICS = _graphics_available()

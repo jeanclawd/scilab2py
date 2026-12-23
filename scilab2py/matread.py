@@ -11,6 +11,7 @@ import numpy as np
 from scipy.io import loadmat
 import scipy
 from .utils import Struct, create_file
+from .matwrite import sci_str
 
 
 class MatRead(object):
@@ -48,9 +49,8 @@ class MatRead(object):
                 argout_list.append(names.pop(0))
             else:
                 argout_list.append("%s__" % chr(i + 97))
-        save_line = 'savematfile -v6 {0} {1}'
-        save_line = save_line.format(self.out_file,
-                                     ' '.join(argout_list))
+        save_line = 'savematfile({0}, "-v6", {1});'.format(
+            sci_str(self.out_file), ', '.join(sci_str(n) for n in argout_list))
         return argout_list, save_line
 
     def remove_file(self):
@@ -98,7 +98,7 @@ def get_data(val):
             data[key] = get_data(val[key][0])
         return data
     # handle cell arrays
-    if val.dtype == np.object:
+    if val.dtype == object:
         if val.size == 1:
             val = val[0]
             if "'|O" in str(val.dtype) or "O'" in str(val.dtype):
@@ -107,7 +107,7 @@ def get_data(val):
                 return val
             if val.size == 1:
                 val = val.flatten()
-    if val.dtype == np.object:
+    if val.dtype == object:
         if len(val.shape) > 2:
             val = val.T
             val = np.array([get_data(val[i].T)
@@ -136,7 +136,7 @@ def get_data(val):
             val = val.flatten()
         val = val.tolist()
         if len(val) == 1 and isinstance(val[0],
-                                        scipy.sparse.csc.csc_matrix):
+                                        scipy.sparse.csc_matrix):
             val = val[0]
     elif val.size == 1:
         if hasattr(val, 'flatten'):

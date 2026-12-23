@@ -1,14 +1,11 @@
-from __future__ import absolute_import, print_function
 import os
 
 import numpy as np
 import numpy.testing as test
 
-from scilab2py import Scilab2Py, scilab
-from scilab2py.compat import unicode
+from scilab2py import Scilab2Py
 
 THIS_DIR = os.path.abspath(os.path.dirname(__file__)).replace('\\', '/')
-scilab.exit()
 
 
 class IncomingTest(test.TestCase):
@@ -77,14 +74,14 @@ class IncomingTest(test.TestCase):
         """Test incoming string types
         """
         keys = ['basic']
-        types = [unicode]
+        types = [str]
         self.helper(self.data.string, keys, types)
 
     def test_mixed_struct(self):
         '''Test mixed struct type
         '''
         keys = ['array', 'cell', 'scalar']
-        types = [list, str, float]
+        types = [list, list, float]  # Scilab 6+ returns a 1x1 cell as a list
         self.helper(self.data.mixed, keys, types)
 
 
@@ -120,12 +117,12 @@ class RoundtripTest(test.TestCase):
                     self.assertEqual(subval1, subval2)
         elif isinstance(val1, np.ndarray):
             np.allclose(val1, np.array(val2))
-        elif isinstance(val1, (str, unicode)):
+        elif isinstance(val1, (str)):
             self.assertEqual(val1, val2)
         else:
             try:
-                assert (np.alltrue(np.isnan(val1)) and
-                        np.alltrue(np.isnan(val2)))
+                assert (np.all(np.isnan(val1)) and
+                        np.all(np.isnan(val2)))
             except (AssertionError, NotImplementedError):
                 self.assertEqual(val1, val2)
 

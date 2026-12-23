@@ -1,6 +1,7 @@
-from __future__ import absolute_import, print_function
+import unittest
 import logging
 import os
+import signal
 import threading
 import time
 
@@ -12,11 +13,11 @@ except ImportError:
 import numpy as np
 import numpy.testing as test
 
-from scilab2py import Scilab2Py, Scilab2PyError, get_log, scilab
-from scilab2py.compat import StringIO
+from scilab2py import Scilab2Py, Scilab2PyError, get_log
+from scilab2py.tests import HAS_GRAPHICS
+from io import StringIO
 
 THIS_DIR = os.path.abspath(os.path.dirname(__file__))
-scilab.exit()
 
 
 class MiscTests(test.TestCase):
@@ -53,7 +54,7 @@ class MiscTests(test.TestCase):
         assert 'zeros(A__)' in resp
         print(resp)
         assert '0.' in resp
-        assert 'loadmatfile ' in resp
+        assert 'loadmatfile(' in resp
 
         # now make an object with a desired logger
         logger = get_log('test')
@@ -100,6 +101,7 @@ class MiscTests(test.TestCase):
         except TypeError:
             speed_check.speed_check()
 
+    @unittest.skipUnless(HAS_GRAPHICS, 'needs Scilab graphics (not scilab-cli)')
     def test_plot(self):
         self.sci.figure()
         self.sci.plot([1, 2, 3])
@@ -112,14 +114,44 @@ class MiscTests(test.TestCase):
         x = self.sci.ones_()
         assert np.allclose(x, np.ones(1))
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX process groups only')
+    def test_stall_recovery(self):
+        """A Scilab that stops responding must not hang the caller."""
+        os.environ['SCILAB2PY_STALL_TIMEOUT'] = '2'
+        try:
+            # fresh session: transparently replaced, command still runs
+            sci = Scilab2Py()
+            sci._session._handshake()
+            os.killpg(sci._session.proc.pid, signal.SIGSTOP)
+            sci.eval('x = 41 + 1', verbose=False)
+            self.assertEqual(sci.pull('x'), 42)
+            # session with state: clear error, then restart works
+            os.killpg(sci._session.proc.pid, signal.SIGSTOP)
+            self.assertRaises(Scilab2PyError, sci.eval, 'y = 1')
+            sci.restart()
+            self.assertEqual(sci.ones(1, 2).shape, (1, 2))
+            sci.exit()
+        finally:
+            del os.environ['SCILAB2PY_STALL_TIMEOUT']
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX process groups only')
+    def test_no_orphan_processes(self):
+        """exit() takes down the real Scilab binary, not just a launcher."""
+        sci = Scilab2Py()
+        sci.eval('x = 1', verbose=False)
+        pgid = sci._session.proc.pid
+        sci.exit()
+        time.sleep(0.5)
+        self.assertRaises(ProcessLookupError, os.killpg, pgid, 0)
+
     def test_using_closed_session(self):
         with Scilab2Py() as sci:
             sci.exit()
             test.assert_raises(Scilab2PyError, sci.eval, 'ones')
 
-    def test_xpause(self):
+    def test_sleep_timeout(self):
         self.assertRaises(Scilab2PyError,
-                          lambda:  self.sci.xpause(10e6, timeout=3))
+                          lambda:  self.sci.sleep(10e3, timeout=3))
 
     def test_func_without_docstring(self):
         out = self.sci.test_nodocstring(5)
@@ -134,8 +166,8 @@ class MiscTests(test.TestCase):
 
     def test_timeout(self):
         with Scilab2Py(timeout=2) as sci:
-            sci.xpause(2.1e6, timeout=20)
-            test.assert_raises(Scilab2PyError, sci.xpause, 10e6)
+            sci.sleep(2100, timeout=20)
+            test.assert_raises(Scilab2PyError, sci.sleep, 10e3)
 
     def test_call_path(self):
         with Scilab2Py() as sci:
@@ -166,8 +198,9 @@ class MiscTests(test.TestCase):
     def test_syntax_error(self):
         """Make sure a syntax error in Scilab throws an Scilab2PyError
         """
-        self._interrupted_method("a='1")
-        self._interrupted_method("a=1+*3")
+        # Syntax errors used to hang until interrupted; now they raise.
+        self.assertRaises(Scilab2PyError, self.sci.eval, "a='1")
+        self.assertRaises(Scilab2PyError, self.sci.eval, "a=1+*3")
 
         self.sci.push('a', 1)
         a = self.sci.pull('a')
@@ -175,7 +208,7 @@ class MiscTests(test.TestCase):
 
     def test_syntax_error_embedded(self):
 
-        self._interrupted_method("a='1")
+        self.assertRaises(Scilab2PyError, self.sci.eval, "a='1")
         self.sci.push('b', 1)
         x = self.sci.pull('b')
         assert x == 1
@@ -193,7 +226,7 @@ class MiscTests(test.TestCase):
 
         self.sci.push('a', 10)
 
-        self._interrupted_method("for i=1:30; xpause(1e6); end; kladjflsd")
+        self._interrupted_method("for i=1:30; sleep(1000); end; kladjflsd")
 
         self.assertRaises(Scilab2PyError, self.sci.pull, 'a')
         self.sci.push('c', 10)

@@ -18,43 +18,15 @@ MAT files.  Usage is as simple as:
 
 
 __title__ = 'scilab2py'
-__version__ = '0.6.2'
+__version__ = '0.7.0.dev0'
 __author__ = 'Steven Silvester'
 __license__ = 'MIT'
 __copyright__ = 'Copyright 2014 Steven Silvester'
 __all__ = ['Scilab2Py', 'Scilab2PyError', 'scilab', 'Struct', 'demo',
-           'speed_test', 'thread_test', '__version__', 'get_log']
+           'speed_check', 'thread_check', '__version__', 'get_log',
+           'kill_scilab']
 
-
-import imp
-import functools
 import os
-import ctypes
-
-try:
-    import thread
-except ImportError:
-    import _thread as thread
-
-
-if os.name == 'nt':
-    """
-    Allow Windows to intecept KeyboardInterrupt
-    http://stackoverflow.com/questions/15457786/ctrl-c-crashes-python-after-importing-scipy-stats
-    """
-    try:
-        basepath = imp.find_module('numpy')[1]
-        lib1 = ctypes.CDLL(os.path.join(basepath, 'core', 'libmmd.dll'))
-        lib2 = ctypes.CDLL(os.path.join(basepath, 'core', 'libifcoremd.dll'))
-
-        def handler(sig, hook=thread.interrupt_main):
-            hook()
-            return 1
-
-        routine = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)(handler)
-        ctypes.windll.kernel32.SetConsoleCtrlHandler(routine, 1)
-    except Exception as e:
-        pass
 
 from .core import Scilab2Py, Scilab2PyError
 from .utils import Struct, get_log
@@ -62,28 +34,31 @@ from .demo import demo
 from .speed_check import speed_check
 from .thread_check import thread_check
 
+_scilab = None
 
-try:
-    scilab = Scilab2Py()
-except Scilab2PyError as e:
-    print(e)
+
+def __getattr__(name):
+    """Create the shared ``scilab2py.scilab`` session on first use.
+
+    Older versions started Scilab as a side effect of ``import scilab2py``.
+    """
+    global _scilab
+    if name == 'scilab':
+        if _scilab is None:
+            _scilab = Scilab2Py()
+        return _scilab
+    raise AttributeError('module %r has no attribute %r' % (__name__, name))
 
 
 def kill_scilab():
     """Kill all Scilab instances (cross-platform).
 
-    This will restart the "Scilab" instance.  If you have instantiated
-    Any other Scilab2Py objects, you must restart them.
+    This will restart the shared ``scilab`` instance if it was created.
+    Any other Scilab2Py objects must be restarted by the caller.
     """
-    import os
     if os.name == 'nt':
         os.system('taskkill /im Scilex /f')
     else:
-        os.system('killall -9 scilab')
-        os.system('killall -9 scilab-bin')
-    scilab.restart()
-
-
-# clean up namespace
-del functools, imp, os, ctypes, thread
-del core, utils
+        os.system('killall -9 scilab scilab-bin scilab-cli-bin 2>/dev/null')
+    if _scilab is not None:
+        _scilab.restart()

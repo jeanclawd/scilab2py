@@ -6,7 +6,6 @@
 .. moduleauthor:: Steven Silvester <steven.silvester@ieee.org>
 
 """
-from __future__ import print_function
 import threading
 import datetime
 from scilab2py import Scilab2Py, Scilab2PyError
@@ -28,13 +27,13 @@ class ThreadClass(threading.Thread):
         """
         scilab = Scilab2Py()
         # write the same variable name in each thread and read it back
-        scilab.push('name', self.getName())
+        scilab.push('name', self.name)
         name = scilab.pull('name')
         now = datetime.datetime.now()
-        print("{0} got '{1}' at {2}".format(self.getName(), name, now))
+        print("{0} got '{1}' at {2}".format(self.name, name, now))
         scilab.exit()
         try:
-            assert self.getName() == name
+            assert self.name == name
         except AssertionError:  # pragma: no cover
             raise Scilab2PyError('Thread collision detected')
         return
@@ -59,8 +58,7 @@ def thread_check(nthreads=3):
                                                datetime.datetime.now()))
     threads = []
     for i in range(nthreads):
-        thread = ThreadClass()
-        thread.setDaemon(True)
+        thread = ThreadClass(daemon=True)
         thread.start()
         threads.append(thread)
     for thread in threads:
@@ -69,4 +67,4 @@ def thread_check(nthreads=3):
 
 
 if __name__ == '__main__':  # pragma: no cover
-    thread_test()
+    thread_check()

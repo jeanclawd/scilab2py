@@ -1,15 +1,14 @@
-from __future__ import absolute_import, print_function
 import os
 import pickle
 
 import numpy as np
 import numpy.testing as test
 
-from scilab2py import Scilab2Py, Scilab2PyError, scilab
+from scilab2py import Scilab2Py, Scilab2PyError
 from scilab2py.utils import Struct
+from scilab2py.tests import HAS_GRAPHICS
 
 THIS_DIR = os.path.abspath(os.path.dirname(__file__))
-scilab.exit()
 
 
 class BasicUsageTest(test.TestCase):
@@ -66,7 +65,9 @@ class BasicUsageTest(test.TestCase):
     def test_dynamic(self):
         """Test the creation of a dynamic function
         """
-        tests = [self.sci.zeros, self.sci.ones, self.sci.plot]
+        tests = [self.sci.zeros, self.sci.ones]
+        if HAS_GRAPHICS:
+            tests.append(self.sci.plot)
         for item in tests:
             try:
                 self.assertEqual(repr(type(item)), "<type 'function'>")
@@ -74,7 +75,7 @@ class BasicUsageTest(test.TestCase):
                 self.assertEqual(repr(type(item)), "<class 'function'>")
         self.assertRaises(Scilab2PyError, self.sci.__getattr__, 'aaldkfasd')
         self.assertRaises(Scilab2PyError, self.sci.__getattr__, '_foo')
-        self.assertRaises(Scilab2PyError, self.sci.__getattr__, 'foo\W')
+        self.assertRaises(Scilab2PyError, self.sci.__getattr__, r'foo\W')
 
     def test_open_close(self):
         """Test opening and closing the Scilab session
@@ -129,6 +130,8 @@ class BasicUsageTest(test.TestCase):
             assert sci._writer.in_file.startswith(thisdir)
 
     def test_keyword_arguments(self):
+        if not HAS_GRAPHICS:
+            self.skipTest('needs Scilab graphics (not scilab-cli)')
         self.sci.set(auto_clear='off')
         self.sci.plot([1, 2, 3], linewidth=3)
         self.sci.close()
