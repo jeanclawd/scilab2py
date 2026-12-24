@@ -1,0 +1,26 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "JupyterLab",
+      "type": "shell",
+      "command": "uv run jupyter lab --ip=0.0.0.0 --no-browser",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Scilab GUI",
+      "type": "shell",
+      "command": "scilab",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Xcos",
+      "type": "shell",
+      "command": "xcos",
+      "isBackground": true,
+      "problemMatcher": []
+    }
+  ]
+}
