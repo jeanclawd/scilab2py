@@ -5,8 +5,10 @@ FROM mcr.microsoft.com/devcontainers/python:1-3.12-bookworm
 ARG SCILAB_VERSION=2027.0.0
 
 # Runtime libraries the Scilab tarball does not bundle (OpenGL, X11 bits for
-# the Java GUI, fonts, OpenMP).
-RUN apt-get update \
+# the Java GUI, fonts, OpenMP). The base image's Yarn apt repo has an expired
+# signing key that breaks apt-get update, and Yarn is not needed here.
+RUN rm -f /etc/apt/sources.list.d/yarn.list \
+    && apt-get update \
     && export DEBIAN_FRONTEND=noninteractive \
     && apt-get install -y --no-install-recommends \
         xz-utils libgomp1 \
