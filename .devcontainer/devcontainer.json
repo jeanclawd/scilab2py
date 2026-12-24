@@ -1,0 +1,48 @@
+{
+  "name": "scilab2py",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "args": { "SCILAB_VERSION": "2027.0.0" },
+    "cacheFrom": "ghcr.io/jeanclawd/scilab2py-devcontainer:latest"
+  },
+  "features": {
+    // Fluxbox desktop in the browser: Scilab GUI, Xcos and plot windows open here.
+    "ghcr.io/devcontainers/features/desktop-lite:1": {
+      "password": "vscode",
+      "webPort": "6080",
+      "vncPort": "5901"
+    }
+  },
+  "hostRequirements": { "cpus": 4, "memory": "8gb" },
+  "forwardPorts": [6080, 8888],
+  "portsAttributes": {
+    "6080": { "label": "Scilab desktop (noVNC, password: vscode)", "onAutoForward": "notify" },
+    "5901": { "label": "VNC", "onAutoForward": "ignore" },
+    "8888": { "label": "JupyterLab", "onAutoForward": "notify" }
+  },
+  "containerEnv": {
+    // Full Scilab (not -cli): graphics work because DISPLAY points at the desktop.
+    "SCILAB_EXECUTABLE": "/opt/scilab/bin/scilab"
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "customizations": {
+    "codespaces": {
+      "openFiles": ["README.rst"]
+    },
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.debugpy",
+        "ms-toolsai.jupyter",
+        "charliermarsh.ruff"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python",
+        "python.testing.pytestEnabled": true,
+        "python.testing.unittestEnabled": false,
+        "python.terminal.activateEnvironment": true
+      }
+    }
+  },
+  "remoteUser": "vscode"
+}

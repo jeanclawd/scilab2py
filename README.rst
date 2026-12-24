@@ -4,6 +4,9 @@ Scilab2Py: Python to Scilab Bridge
 .. image:: https://github.com/jeanclawd/scilab2py/actions/workflows/tests.yml/badge.svg?branch=modern
     :target: https://github.com/jeanclawd/scilab2py/actions/workflows/tests.yml
 
+.. image:: https://github.com/codespaces/badge.svg
+    :target: https://codespaces.new/jeanclawd/scilab2py?quickstart=1
+
 .. note::
 
    This is a revival fork of `blink1073/scilab2py <https://github.com/blink1073/scilab2py>`_,
@@ -67,6 +70,27 @@ Development
 
     $ uv sync --group dev
     $ uv run pytest
+
+Codespace / dev container (no local Scilab)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``.devcontainer/`` gives a ready environment with the official Scilab 2027 release
+in ``/opt/scilab``, Python 3.12, uv, JupyterLab with the Scilab kernel, and a
+light desktop in the browser for the Scilab GUI, Xcos and plot windows. Open it
+with the *Open in GitHub Codespaces* badge above, or locally with VS Code's
+*Dev Containers: Reopen in Container*. Once it is created:
+
+- ``uv run pytest`` runs the full suite, plot tests included (they draw on the desktop).
+- Port **6080** opens the desktop (noVNC, password ``vscode``). Run ``scilab`` or
+  ``xcos`` from any VS Code terminal and the window appears there.
+- ``uv run jupyter lab --ip=0.0.0.0 --no-browser`` serves JupyterLab on port **8888**,
+  with a *Scilab* kernel and ``%load_ext scilab2py.ipython`` in Python notebooks.
+  VS Code's own notebook editor sees both kernels too.
+- The *Python: debug tests* launch config debugs a test from the Testing panel.
+
+Change the Scilab release with the ``SCILAB_VERSION`` build argument in
+``.devcontainer/devcontainer.json``. Use a 4-core machine or larger: Scilab's
+Java startup is slow on 2 cores.
 
 Changes from 0.6
 ----------------
